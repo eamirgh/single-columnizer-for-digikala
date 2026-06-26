@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>برش لیبل حرارتی</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+    <style>
+        body { font-family: Tahoma, Arial, sans-serif; background-color: #f0f2f5; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; color: #333; }
+        .card { background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 8px 16px rgba(0,0,0,0.1); width: 90%; max-width: 450px; }
+        h2 { margin-top: 0; color: #2196F3; text-align: center; }
+        
+        /* استایل منوهای تنظیمات */
+        .input-group { margin: 20px 0; text-align: right; }
+        .input-group label { display: block; font-size: 14px; margin-bottom: 8px; font-weight: bold; color: #444; }
+        .input-group select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ccc; font-family: Tahoma, Arial; font-size: 14px; background-color: #fafafa; }
+        
+        input[type="file"] { margin: 10px 0 25px 0; padding: 10px; border: 2px dashed #2196F3; border-radius: 8px; width: 100%; cursor: pointer; box-sizing: border-box; }
+        
+        button { background-color: #4CAF50; color: white; border: none; padding: 15px 20px; font-size: 16px; border-radius: 8px; cursor: pointer; width: 100%; font-weight: bold; transition: 0.3s; }
+        button:hover { background-color: #45a049; }
+        button:disabled { background-color: #ccc; cursor: not-allowed; }
+        #status { margin-top: 20px; font-size: 14px; font-weight: bold; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h2>✂️ ابزار هوشمند برش لیبل</h2>
+        
+        <div class="input-group">
+            <label>۱. جهت چیدمان لیبل‌ها در فایل شما:</label>
+            <select id="readOrder">
+                <option value="ltr">چپ‌به‌راست (لیبل اول سمت چپ است) - پیش‌فرض</option>
+                <option value="rtl">راست‌به‌چپ (لیبل اول سمت راست است)</option>
+            </select>
+        </div>
+
+        <div class="input-group">
+            <label>۲. تعداد کل لیبل‌های این فایل:</label>
+            <select id="oddEven">
+                <option value="even">زوج (تمام صفحات پر هستند)</option>
+                <option value="odd">فرد (نصفِ صفحه آخر فایل، خالی/سفید است)</option>
+            </select>
+        </div>
+
+        <input type="file" id="pdfInput" accept="application/pdf">
+        <button onclick="processPDF()" id="convertBtn">تبدیل و دانلود فایل نهایی</button>
+        <p id="status"></p>
+    </div>
+
+    <script>
+        async function processPDF() {
+            const fileInput = document.getElementById('pdfInput');
+            const order = document.getElementById('readOrder').value;
+            const isOdd = document.getElementById('oddEven').value === 'odd';
+            const statusText = document.getElementById('status');
+            const btn = document.getElementById('convertBtn');
+
+            if (!fileInput.files.length) {
+                alert('❌ لطفاً اول یک فایل PDF انتخاب کنید!');
+                return;
+            }
+
+            const file = fileInput.files[0];
+            statusText.style.color = '#ff9800';
+            statusText.innerText = '⏳ در حال برش دقیق لیبل‌ها...';
+            btn.disabled = true;
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const { PDFDocument } = PDFLib;
+
+                const originalPdf = await PDFDocument.load(arrayBuffer);
+                const newPdf = await PDFDocument.create();
+                const pageCount = originalPdf.getPageCount();
+
+                for (let i = 0; i < pageCount; i++) {
+                    const [pageA, pageB] = await newPdf.copyPages(originalPdf, [i, i]);
+                    const { width, height } = pageA.getSize();
+                    const mid = width / 2;
+
+                    let firstHalf, secondHalf;
+
+                    // منطق تشخیص چپ‌چین یا راست‌چین بودن فایل
+                    if (order === 'ltr') {
+                        // اگر چپ‌به‌راست است: نیمه اول = چپ، نیمه دوم = راست
+                        pageA.setCropBox(0, 0, mid, height);
+                        firstHalf = pageA;
+                        pageB.setCropBox(mid, 0, mid, height);
+                        secondHalf = pageB;
+                    } else {
+                        // اگر راست‌به‌چپ است: نیمه اول = راست، نیمه دوم = چپ
+                        pageA.setCropBox(mid, 0, mid, height);
+                        firstHalf = pageA;
+                        pageB.setCropBox(0, 0, mid, height);
+                        secondHalf = pageB;
+                    }
+
+                    // لیبل اول را همیشه اضافه کن
+                    newPdf.addPage(firstHalf);
+
+                    // اگر تنظیمات روی "فرد" بود و به آخرین صفحه رسیدیم، لیبل دوم (سفید) را دور بینداز
+                    if (isOdd && i === pageCount - 1) {
+                        continue;
+                    }
+
+                    // در غیر این صورت لیبل دوم را هم اضافه کن
+                    newPdf.addPage(secondHalf);
+                }
+
+                // آماده‌سازی و دانلود فایل نهایی
+                const pdfBytes = await newPdf.save();
+                const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                const url = window.URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Labels_${file.name}`;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(url);
+                
+                statusText.style.color = '#4CAF50';
+                statusText.innerText = '✅ عالی! فایل جدید بدون صفحه‌ی سفید دانلود شد.';
+
+            } catch (error) {
+                console.error(error);
+                statusText.style.color = 'red';
+                statusText.innerText = '❌ خطا در پردازش فایل! لطفا دوباره تلاش کنید.';
+            } finally {
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
